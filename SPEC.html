@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NightGard Library Commander — Spec</title>
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    background: #f5f5f5;
+    color: #222;
+    margin: 0;
+    padding: 24px 48px;
+    line-height: 1.55;
+  }
+  h1 { font-size: 28px; margin-top: 0; }
+  h2 {
+    font-size: 20px;
+    margin-top: 32px;
+    padding-top: 12px;
+    border-top: 2px solid #d0d0d0;
+  }
+  h3 { font-size: 16px; margin-top: 20px; }
+  ol.lines {
+    list-style: none;
+    counter-reset: line;
+    padding: 0;
+    margin: 0;
+  }
+  ol.lines > li {
+    counter-increment: line;
+    padding: 2px 0 2px 48px;
+    position: relative;
+    min-height: 20px;
+  }
+  ol.lines > li::before {
+    content: counter(line);
+    position: absolute;
+    left: 0;
+    width: 36px;
+    text-align: right;
+    color: #999;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    user-select: none;
+    padding-top: 3px;
+  }
+  ol.lines > li.section {
+    padding-left: 48px;
+    font-weight: 600;
+    font-size: 18px;
+    margin-top: 24px;
+    padding-top: 12px;
+    border-top: 1px solid #ddd;
+  }
+  ol.lines > li.sub {
+    padding-left: 72px;
+  }
+  ol.lines > li.sub::before {
+    /* keep same left position for number */
+  }
+  code {
+    background: #e8e8e8;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 13px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    vertical-align: middle;
+    margin-left: 6px;
+  }
+  .pill.done { background: #d1f0d8; color: #1a6b2a; }
+  .pill.todo { background: #fde4cd; color: #8a4a00; }
+  .pill.fix { background: #ffd9d9; color: #8a0000; }
+  .meta { color: #777; font-size: 13px; }
+  ol.lines > li.discussed {
+    background: #fff5c2;
+  }
+  ol.lines > li.locked {
+    background: #d4f0d8;
+  }
+  .legend {
+    background: #fafafa;
+    border: 1px solid #ddd;
+    padding: 10px 14px;
+    border-radius: 6px;
+    margin: 16px 0 24px;
+    font-size: 13px;
+  }
+  .legend .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    vertical-align: middle;
+    margin-right: 4px;
+    border-radius: 2px;
+    border: 1px solid #aaa;
+  }
+  .legend .swatch.locked { background: #d4f0d8; }
+  .legend .swatch.discussed { background: #fff5c2; }
+</style>
+</head>
+<body>
+
+<h1>NightGard Library Commander — Spec</h1>
+<p class="meta">Living document. Line-numbered for proofing. Reload after edits.</p>
+<div class="legend">
+  <strong>Session highlights — 2026 APR 19 evening</strong><br>
+  <span class="swatch locked"></span> <strong>Locked</strong> — saved to persistent memory, won't be forgotten across sessions.&nbsp;&nbsp;
+  <span class="swatch discussed"></span> <strong>Discussed &amp; agreed this session</strong> — in the spec but not yet saved as memory.
+</div>
+
+<ol class="lines">
+
+<li class="section">1. DESIGN PRINCIPLES</li>
+<li class="locked">Library Commander is a one-stop shop — the user never leaves the app to finish a task.</li>
+<li class="locked">Apple Music is the source of truth for metadata. If Apple says it, that is the canonical answer.</li>
+<li class="locked">The scan targets non-DRM tracks only: uploaded + problem-state. Matched / subscription / purchased are skipped because they are already compliant.</li>
+<li class="locked">DRM tracks are never downloaded, never tagged, never renamed.</li>
+<li class="locked">All work takes place on files copied into a user-picked working folder. The original library is replaced by the cleaned copies at the end of a scan.</li>
+
+<li class="section">2. WORKING FOLDER</li>
+<li class="locked">On every scan, the folder picker appears. If a previously-used folder is remembered (security-scoped bookmark), it is pre-selected — the user just clicks OK to confirm.</li>
+<li class="locked">On first-ever launch (no bookmark yet), the picker opens at the "Computer" view (<code>/Volumes</code>) showing all mounted drives, so the user sees internal + external volumes and picks one.</li>
+<li class="locked">Do NOT default to <code>~/Music/</code> — Music.app actively scans that folder and could re-import our working files mid-scan, causing duplicates and loops.</li>
+<li class="locked">Normal case on subsequent scans: user glances at the pre-selected path, clicks OK. Scan proceeds.</li>
+<li class="locked">Abnormal case: drive unmounted or folder missing → user navigates elsewhere or mounts the drive before proceeding.</li>
+<li class="locked">If the bookmark resolves to a path containing <code>/.Trashes/</code> (macOS external-drive trash) the bookmark is rejected and a fresh pick is required.</li>
+<li class="locked">Inside the chosen folder the app creates <code>NightGard Library Commander/&lt;YYYY-MM-DD HHmm&gt;/</code> with <code>Holding/</code>, <code>Cleaned/</code>, and <code>Quarantine/</code> subfolders.</li>
+<li class="locked">If a <code>NightGard Library Commander/</code> tree already exists at the picked root from prior scans, it is reused — the new dated subfolder is added alongside the existing ones.</li>
+
+<li class="section">3. APPLE MUSIC SCAN — THREE PHASES</li>
+
+<li class="section">3.1 COLLECTION PHASE</li>
+<li class="locked">Enumerate the candidate set: every track whose cloud status is <code>uploaded</code> or <code>problem-state</code>.</li>
+<li class="locked">For each candidate: if cloud-only on this Mac, issue an in-app download via AppleScript (<code>tell application "Music" to download track X</code>).</li>
+<li class="sub locked">Wait for the file to become local (poll <code>location of track</code> until it returns a path).</li>
+<li class="sub locked">Copy the local file into <code>Holding/</code>, preserving its original filename.</li>
+<li class="locked">At the end of collection, <code>Holding/</code> contains a local copy of every non-DRM candidate audio file.</li>
+<li class="locked">Progress banner for this phase: <code>Collecting 247/11,917 — &lt;Artist&gt; — &lt;Title&gt;</code> with live counts and a Cancel button.</li>
+
+<li class="section">3.2 NORMALIZATION PHASE</li>
+<li>Iterate the files now sitting in <code>Holding/</code>.</li>
+<li class="locked">For each file, gather search clues from three combined sources:</li>
+<li class="sub locked">Music.app library fields (artist, title, album as recorded in Music's DB).</li>
+<li class="sub locked">Embedded ID3 / AV metadata read directly from the file on disk.</li>
+<li class="sub locked">The filename itself (parse patterns like <code>Artist - Title.mp3</code>, <code>Track# Artist Title.mp3</code>, etc).</li>
+<li class="locked">Combine whatever is available into the best possible iTunes Search query.</li>
+<li class="locked">Query the Apple Music catalog. Apply the trust gate (fuzzy match on artist+title) to guard against wrong hits.</li>
+<li class="locked">On a trusted match, Apple Music's values become gospel for that track:</li>
+<li class="sub locked">Rewrite the file's ID3 / AV metadata with Apple's canonical artist, title, album, genre, year, and album art (download the cover image from Apple Music and embed it into the tag).</li>
+<li class="sub locked">Rename the file to <code>{Artist} {Album} {Track Title}.&lt;ext&gt;</code>.</li>
+<li class="locked">On no trusted match: file stays in <code>Holding/</code>, and the track's library entry is NOT deleted (so it keeps showing up in the Library pane's needs-attention list for manual triage or Shazam).</li>
+<li class="locked">Progress banner for this phase: <code>Normalizing 247/11,917 — &lt;Artist&gt; — &lt;Title&gt;</code> with Matched / No-match counters and Cancel.</li>
+
+<li class="section">3.2.1 LIBRARY PANE — NO-MATCH TRIAGE TOOLS</li>
+<li class="locked">After a scan, no-match rows remain in the Library pane list. Each row exposes per-track tools so the user can rescue tracks the automated pipeline couldn't.</li>
+<li class="locked">Per no-match row controls:</li>
+<li class="sub locked"><strong>Play / Pause button</strong> — audio-preview the file sitting in <code>Holding/</code> so the user can listen and recognize the song.</li>
+<li class="sub locked"><strong>Inline-editable ID3 fields</strong> — artist, title, album. Edits write directly to the file's embedded tags on the <code>Holding/</code> copy.</li>
+<li class="sub locked"><strong>Editable filename</strong> — user can rename the file in <code>Holding/</code> to supply cleaner search terms.</li>
+<li class="sub locked"><strong>Retry button</strong> — re-run Apple Music Scan on just this one track, using the user's edited ID3 + filename as fresh clues. If it matches, the row promotes to matched (files moves Holding → Cleaned, library reimport happens).</li>
+<li class="sub locked"><strong>Shazam glyph / button</strong> — multi-location fingerprint deep dive on just this one track via ShazamKit. Sample at several positions (e.g. start, 25%, 50%, 75%) and submit each to SHSession until one matches. First match wins. Bypasses iTunes Search entirely. If any position matches, same promotion path (writeback, rename, reimport). Uses more rate-limit budget per track than a single fingerprint, but that's acceptable because the user is manually triggering it one track at a time on tracks the automated pipeline couldn't resolve.</li>
+<li class="locked">User's manual edits persist in the file's ID3 tags, so if they edit then don't retry, the corrections are still saved for the next bulk scan run.</li>
+
+<li class="section">3.3 REIMPORT PHASE</li>
+<li class="locked">Create the <code>Cleaned NightGard Library Commander</code> playlist if it doesn't already exist.</li>
+<li class="locked">For each file in <code>Holding/</code>:</li>
+<li class="sub locked">Delete the corresponding original from the Music library (by persistent ID captured during collection).</li>
+<li class="sub locked">Import the Holding file into the Cleaned playlist via AppleScript <code>add</code>.</li>
+<li class="sub locked">Move the file from <code>Holding/</code> to <code>Cleaned/</code> as the state transition (it's now re-imported, user can delete at their discretion).</li>
+<li class="locked">Files only advance from <code>Holding/</code> → <code>Cleaned/</code> AFTER reimport succeeds. If reimport fails, the file stays in <code>Holding/</code> and its library original is NOT deleted (both tracked by persistent ID). This is the error-loop preventative — a failed reimport never orphans a file or leaves the library broken. After a successful scan, <code>Holding/</code> contains only the no-match residue (Shazam candidates) and <code>Cleaned/</code> is the user-browsable archive of successfully re-imported files.</li>
+
+<li class="section">4. SHAZAM — TWO SEPARATE TOOLS</li>
+<li class="locked">Library Commander has two Shazam entry points with different purposes. They must not be conflated.</li>
+<li class="locked">The split is an error-loop preventative. Bulk Shazam Scan uses conservative single-fingerprint + rate-limit throttling so it can't exhaust the user's Shazam quota. That keeps the per-row multi-location deep dive functional afterward for manual rescue of tracks the bulk pass missed. If the two were merged into one aggressive tool, a large bulk run that hit rate limits would break every subsequent Shazam attempt — the user would lose their rescue lane.</li>
+
+<li class="section">4.1 BULK "SHAZAM SCAN (LAST RESORT)" BUTTON — v1.1 DEFERRED</li>
+<li class="locked">The toolbar button on the Library pane. Runs across every no-match file in <code>Holding/</code> as a bulk pass after Apple Music Scan has already exhausted the text-search path.</li>
+<li class="locked">Port NightGard Commander's production-hardened Shazam stack: ShazamService, ShazamQueue, ShazamSessionDelegate, ShazamScannedDatabase.</li>
+<li class="locked"><strong>Single fingerprint per track</strong> — conservative rate-limit discipline. 2-second throttle between calls, 30-second cooldown on rate-limit (error 201). Processes potentially thousands of tracks back-to-back.</li>
+<li class="locked">On Shazam match → iTunes Search API for full enrichment → same writeback + rename + art + reimport flow as Apple Music Scan.</li>
+<li class="locked">On Shazam no-match → move file to <code>Quarantine/</code> for manual user review.</li>
+
+<li class="section">4.2 PER-ROW SHAZAM GLYPH — v1.0</li>
+<li class="locked">The Shazam button on an individual no-match row in the Library pane (part of the triage tools in 3.2.1). User-initiated, one track at a time.</li>
+<li class="locked"><strong>Multi-location fingerprint deep dive</strong> — sample the audio at several positions (start, 25%, 50%, 75%) and submit each to SHSession until one matches. First match wins. Higher rate-limit budget per track is acceptable because the user is manually initiating it on a single difficult track.</li>
+<li class="locked">On match → same writeback + rename + art + reimport path as bulk Shazam. Row promotes from no-match to matched.</li>
+<li class="locked">On no-match → leave file in <code>Holding/</code>, leave library entry in place. User can edit ID3 / filename more and retry, or accept it's unidentifiable.</li>
+
+<li class="section">5. UX</li>
+<li class="locked">Apple Music Scan button uses a custom solid-blue style that stays visible when the window is inactive. System <code>.borderedProminent</code> and <code>.bordered</code> desaturate on defocus — unacceptable.</li>
+<li class="locked">All scan buttons have a press animation: scale to 0.97 and opacity to 0.6, easeInOut 0.12s.</li>
+<li class="locked">Transition banner text is "One moment please…" — natural, not technical ("Refreshing track list…" was rejected).</li>
+<li class="locked">Stats pane Library Health line is clickable and jumps to the Library pane. Clicking forces a fresh refresh so the user always sees loading feedback.</li>
+<li class="locked">Footer status bar across the bottom of every pane: blue dot + "Working…" while busy, green dot + "Ready" when idle, current scan progress when scanning.</li>
+<li class="locked">Cancel button shows "Cancelling…" the instant it's tapped, so the user knows the click registered even if the exit takes a beat.</li>
+<li class="locked">Default window size 900 × 720 so Stats opens without resize on first launch.</li>
+<li class="locked">18pt minimum font for iPad readability parity.</li>
+
+<li class="section">7. ROADMAP — v1.0 (MAC) / v2.0 (iOS VIA MAC-AS-SERVER)</li>
+<li class="locked">Two versions, no v1.1. No slimmed iOS companion ever ships along the way — iOS only enters the product when it can be the full experience.</li>
+
+<li class="section">7.1 v1.0 — Full Mac app, all bells and whistles</li>
+<li class="locked">Mac App Store submission. Every feature in the locked spec above — Collection Phase, Normalization Phase, Reimport Phase, Library pane triage tools, per-row multi-location Shazam, bulk Shazam Scan, Quarantine lifecycle. All 14 tasks in the checklist ship in this release.</li>
+<li class="locked">No iOS companion. Mac-only until v2.0.</li>
+
+<li class="section">7.2 v2.0 — iOS arrives via Mac-as-server</li>
+<li class="locked">iOS / iPadOS companion becomes a thin client that talks to the Mac app running as a local server. Mac does the actual AppleScript, file work, scans, and Shazam. Progress streams back to iOS in real time.</li>
+<li class="locked">Result: genuinely unified UX across devices. No "use your Mac" message. Same Library Commander regardless of which device the user picks up. iOS gets the full feature set from day one of v2.0.</li>
+<li class="locked">Pieces needed: pairing flow, transport (Multipeer Connectivity or CloudKit messaging), command/response protocol, state sync, graceful failure handling (Mac sleep/offline/Wi-Fi drop).</li>
+<li class="locked">Mac must be running. Acceptable for Michael's workflow (Mac is always on). Needs wake-from-sleep handling.</li>
+<li class="locked">App Store review notes will explain the companion requirement. Precedent: Claude Code mobile app uses the same pattern.</li>
+<li class="locked">v2.0 only starts AFTER v1.0 ships. Don't build v2.0 machinery before v1.0 is on the Mac App Store.</li>
+
+<li class="section">6. IMPLEMENTATION STATUS</li>
+
+<li class="section">6.1 Shipped today</li>
+<li><span class="pill done">DONE</span> Four-pane NavigationSplitView: Playlists / Library / Locker / Stats.</li>
+<li><span class="pill done">DONE</span> Stats pane pulls real library numbers via AppleScript.</li>
+<li><span class="pill done">DONE</span> Playlists pane — bulk delete, double-click rename, 20-char emphasis, character counter.</li>
+<li><span class="pill done">DONE</span> Playlist Locker — ported from TngrnGrvWr, Backup All button, M3U to iCloud Drive.</li>
+<li><span class="pill done">DONE</span> Working folder picker with <code>.Trashes/</code> guard.</li>
+<li><span class="pill done">DONE</span> Double-click scan guard (rapid clicks can't spawn two scans).</li>
+<li><span class="pill done">DONE</span> Task.yield every 50 iterations so UI stays responsive during fast-skip phases.</li>
+<li><span class="pill done">DONE</span> Focus-visible custom Apple Music Scan button.</li>
+<li><span class="pill done">DONE</span> Wiki seeded at <code>fluhartyml/NightGard-Library-Commander/wiki</code>.</li>
+
+<li class="section">6.2 Needs rework</li>
+<li><span class="pill fix">FIX</span> Working folder: restore bookmark persistence but keep picker visible every scan (pre-selected).</li>
+<li><span class="pill fix">FIX</span> Banner text "In Music, select them and tap Download" — violates one-stop-shop principle. Remove entirely.</li>
+<li><span class="pill fix">FIX</span> Current scan skips tracks with no Music-DB artist+title instead of falling through to filename/ID3 fallbacks.</li>
+<li><span class="pill fix">FIX</span> Current scan punts iCloud-only tracks back to the user. Must download in-app.</li>
+<li><span class="pill fix">FIX</span> Current scan writes only to Music.app DB fields, not to the file's embedded ID3.</li>
+<li><span class="pill fix">FIX</span> Current scan does not fetch or embed album art.</li>
+<li><span class="pill fix">FIX</span> Current scan does not rename files.</li>
+
+<li class="section">6.3 To build</li>
+<li><span class="pill todo">TODO</span> Collection phase as a distinct, visible step with its own progress banner.</li>
+<li><span class="pill todo">TODO</span> In-app iCloud download driver (AppleScript <code>download</code> + poll until local).</li>
+<li><span class="pill todo">TODO</span> Filename parser — recognize common patterns and extract artist/title.</li>
+<li><span class="pill todo">TODO</span> Embedded ID3 reader — read tags directly from file, not just Music's DB view.</li>
+<li><span class="pill todo">TODO</span> Album art downloader + embedder.</li>
+<li><span class="pill todo">TODO</span> File renamer using Apple's canonical values.</li>
+<li><span class="pill todo">TODO</span> Shazam Scan port (v1.1).</li>
+<li><span class="pill todo">TODO</span> Quarantine lifecycle wired up for Shazam failures (v1.1).</li>
+
+</ol>
+
+</body>
+</html>

@@ -9,6 +9,15 @@
 
 import SwiftUI
 
+struct ScanButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeInOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 struct LibraryPaneView: View {
     @Environment(LibraryService.self) private var library
 
@@ -48,7 +57,7 @@ struct LibraryPaneView: View {
                     )
                     .opacity((library.isWorking || library.uploadedTracksTotal == 0) ? 0.45 : 1.0)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ScanButtonStyle())
                 .disabled(library.isWorking || library.uploadedTracksTotal == 0)
 
                 Button {
